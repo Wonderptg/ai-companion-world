@@ -1,0 +1,37 @@
+{
+  "head_front": {
+    "file": "head_front.png",
+    "w": 553,
+    "h": 560
+  },
+  "head_happy": {
+    "file": "head_happy.png",
+    "w": 553,
+    "h": 560
+  },
+  "hair_back": {
+    "file": "hair_back.png",
+    "w": 380,
+    "h": 560
+  },
+  "torso_dress": {
+    "file": "torso_dress.png",
+    "w": 421,
+    "h": 560
+  },
+  "torso_sailor": {
+    "file": "torso_sailor.png",
+    "w": 421,
+    "h": 560
+  },
+  "torso_cyber": {
+    "file": "torso_cyber.png",
+    "w": 421,
+    "h": 560
+  },
+  "back_upper": {
+    "file": "back_upper.png",
+    "w": 271,
+    "h": 560
+  }
+}

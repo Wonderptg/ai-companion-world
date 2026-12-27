@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小夏 · 2D 多层视差漫游与实时骨骼陪伴</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%235bc8ff'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' fill='white'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="world-shinkai">
+  <div id="stage-wrap">
+    <canvas id="scene"></canvas>
+
+    <!-- 左上角状态栏 -->
+    <div class="hud-top-left">
+      <div class="status-pill" id="world-pill">
+        <span class="world-badge-dot" id="world-dot"></span>
+        <span id="world-title">☀️ 夏日海边电车小镇</span>
+      </div>
+      <div class="status-pill fps-pill" id="fps-pill">60 FPS</div>
+      <div class="status-pill hint-pill">A / D 或 ← / → 控制漫步 · 点击画面互动 · 鼠标触发眼神跟随</div>
+    </div>
+
+    <!-- 右上角身份徽章 -->
+    <div class="hud-top-right">
+      <div class="companion-tag">
+        <span>小夏</span>
+        <span class="mode-label" id="action-label">自动带逛中</span>
+      </div>
+    </div>
+
+    <!-- 角色暖心气泡台词 -->
+    <div class="speech-bubble" id="speech-bubble">
+      <div class="speech-name">✦ 小夏</div>
+      <div id="speech-text"></div>
+    </div>
+
+    <!-- 底部悬浮磨砂玻璃控制条 -->
+    <nav class="hud-dock" aria-label="漫游控制栏">
+      <div class="dock-group" role="group" aria-label="世界切换">
+        <button class="dock-btn active" data-world="shinkai">☀️ 海边电车</button>
+        <button class="dock-btn" data-world="ghibli">🌿 风之山谷</button>
+        <button class="dock-btn" data-world="spiderverse">🌌 霓虹裂缝</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group" role="group" aria-label="动作切换">
+        <button class="dock-btn active" data-action="auto">✨ 自动带逛</button>
+        <button class="dock-btn" data-action="walk">🚶 慢步</button>
+        <button class="dock-btn" data-action="run">🏃 开心小跑</button>
+        <button class="dock-btn" data-action="wave">👋 回头招手</button>
+        <button class="dock-btn" data-action="sit">🍵 坐下歇脚</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group" role="group" aria-label="一键换装">
+        <button class="dock-btn active" data-outfit="dress">☀️ 夏日白裙</button>
+        <button class="dock-btn" data-outfit="sailor">⚓ 水手服</button>
+        <button class="dock-btn" data-outfit="cyber">⚡ 赛博机能</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group" role="group" aria-label="氛围声场">
+        <button class="dock-btn" id="audio-toggle-btn" title="开启纯代码实时合成氛围声">🔇 氛围声</button>
+      </div>
+    </nav>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

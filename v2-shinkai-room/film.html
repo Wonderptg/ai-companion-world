@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>小夏的夏日和室 · V2 坐桌互动伴侣短片</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #141210;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      color: #fff;
+      user-select: none;
+    }
+    #stage-wrap {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #231e19 0%, #110f0d 100%);
+    }
+    #stage {
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      display: block;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+    }
+    body.render-mode #stage {
+      width: 1920px; height: 1080px; box-shadow: none;
+    }
+    body.render-mode #hud { display: none !important; }
+
+    #hud {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 16px; border-radius: 999px;
+      background: rgba(24, 20, 17, 0.62);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 240, 215, 0.18);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.42);
+      max-width: 96vw; z-index: 20;
+    }
+    .btn {
+      appearance: none; border: 1px solid rgba(255, 245, 228, 0.22);
+      background: rgba(255, 250, 242, 0.10);
+      color: #fff8ee; font-size: 13px; font-weight: 500;
+      padding: 6px 13px; border-radius: 999px; cursor: pointer;
+      transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255, 232, 194, 0.24); transform: translateY(-1px); }
+    .btn.active {
+      background: linear-gradient(135deg, #f3b562, #e58e4c);
+      border-color: rgba(255,255,255,0.45);
+      color: #231408; font-weight: 600;
+    }
+    .sep { width: 1px; height: 18px; background: rgba(255,245,230,0.2); margin: 0 2px; }
+    #time-pill {
+      font-size: 12px; font-variant-numeric: tabular-nums;
+      color: rgba(255,240,218,0.82); padding: 0 6px;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage-wrap">
+    <canvas id="stage" width="1920" height="1080"></canvas>
+  </div>
+
+  <div id="hud">
+    <button class="btn active" id="btn-play">▶ 完整短片</button>
+    <span id="time-pill">00.0s / 48.7s</span>
+    <span class="sep"></span>
+    <button class="btn" data-pose="chat">💬 坐姿闲聊</button>
+    <button class="btn" data-pose="lean">🥰 前倾凑近</button>
+    <button class="btn" data-pose="sip">🧋 喝冰麦茶</button>
+    <button class="btn" data-pose="read">📖 翻书发呆</button>
+    <button class="btn" data-pose="change">👗 换装全流程</button>
+    <span class="sep"></span>
+    <button class="btn active" data-mood="afternoon">☀️ 午后</button>
+    <button class="btn" data-mood="sunset">🌇 黄昏</button>
+    <button class="btn" data-mood="night">🌙 夜晚</button>
+  </div>
+
+  <audio id="bgm" src="./master_audio.wav" preload="none"></audio>
+
+<script>
+(() => {
+  const W = 1920, H = 1080;
+  const params = new URLSearchParams(location.search);
+  const RENDER_MODE = params.get('render') === '1';
+  if (RENDER_MODE) document.body.classList.add('render-mode');
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const bgm = document.getElementById('bgm');
+  const timePill = document.getElementById('time-pill');
+  const btnPlay = document.getElementById('btn-play');
+
+  // Math helpers (strict lo < hi clamping!)
+  const clamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (lo, hi, x) => {
+    const t = clamp01((x - lo) / Math.max(1e-6, hi - lo));
+    return t * t * (3 - 2 * t);
+  };
+  const easeInOut = (t) => {
+    t = clamp01(t);
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  };
+  const easeOutCubic = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+  // Deterministic floating golden dust motes & summer breeze particles
+  const motes = Array.from({ length: 48 }, (_, i) => {
+    const s = Math.sin(i * 91.7 + 1.3) * 43758.5453;
+    const r1 = s - Math.floor(s);
+    const s2 = Math.sin(i * 47.3 + 5.7) * 23421.631;
+    const r2 = s2 - Math.floor(s2);
+    const s3 = Math.sin(i * 19.1 + 9.2) * 19283.17;
+    const r3 = s3 - Math.floor(s3);
+    return {
+      x0: 120 + r1 * 1420,
+      y0: 110 + r2 * 760,
+      r: 1.5 + r3 * 3.1,
+      vx: 7 + r1 * 12,
+      vy: -5 - r2 * 8,
+      phase: r3 * Math.PI * 2,
+      twinkle: 0.9 + r1 * 1.4,
+    };
+  });
+
+  let manifest = null;
+  let timeline = null;
+  const imgs = {};
+
+  function loadImg(key, url) {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => { imgs[key] = im; resolve(im); };
+      im.onerror = (e) => reject(new Error('Failed to load ' + url));
+      im.src = url;
+    });
+  }
+
+  async function loadAll() {
+    const [mRes, tRes] = await Promise.all([
+      fetch('./assets/assets_manifest.json'),
+      fetch('./timeline.json'),
+    ]);
+    manifest = await mRes.json();
+    timeline = await tRes.json();
+
+    const list = [
+      ['room_empty', './assets/room_empty_bg.png'],
+      ['table_fg', './assets/table_fg.png'],
+      ['door_frame_fg', './assets/door_frame_fg.png'],
+      ['noren_left', './assets/noren_left.png'],
+      ['noren_right', './assets/noren_right.png'],
+      ['seated_A_neutral', './assets/seated_A_neutral.png'],
+      ['seated_A_talk', './assets/seated_A_talk.png'],
+      ['seated_A_blink', './assets/seated_A_blink.png'],
+      ['seated_A_sip', './assets/seated_A_sip.png'],
+      ['seated_A_lean', './assets/seated_A_lean.png'],
+      ['seated_A_read', './assets/seated_A_read.png'],
+      ['seated_B_neutral', './assets/seated_B_neutral.png'],
+      ['seated_B_talk', './assets/seated_B_talk.png'],
+      ['seated_B_blink', './assets/seated_B_blink.png'],
+    ];
+
+    for (const group of ['standup_A', 'walk_A', 'peek_A', 'walk_B', 'reveal_B', 'sitdown_B']) {
+      manifest[group].files.forEach((f, idx) => {
+        list.push([`${group}_${idx}`, `./assets/${f}`]);
+      });
+    }
+    await Promise.all(list.map(([k, u]) => loadImg(k, u)));
+  }
+
+  // Helper: RMS lip-sync lookup at time t
+  function getRms(t) {
+    if (!timeline || !timeline.rms60) return 0;
+    const idx = Math.floor(t * 60);
+    if (idx < 0 || idx >= timeline.rms60.length) return 0;
+    // Slight 3-frame smoothing
+    const a = timeline.rms60[Math.max(0, idx - 1)] || 0;
+    const b = timeline.rms60[idx] || 0;
+    const c = timeline.rms60[Math.min(timeline.rms60.length - 1, idx + 1)] || 0;
+    return (a + 2 * b + c) * 0.25;
+  }
+
+  // Natural blink rhythm (140ms blink every ~3.4s)
+  function getBlinkAlpha(t) {
+    const period = 3.45;
+    const phase = (t + 0.85) % period;
+    if (phase < 0.06) return phase / 0.06;
+    if (phase < 0.11) return 1.0;
+    if (phase < 0.18) return 1.0 - (phase - 0.11) / 0.07;
+    return 0.0;
+  }
+
+  // Draw grounded full-body sprite with soft tatami contact shadow
+  function drawSprite(group, frameIdx, footX, footY, standHeightPx, opts = {}) {
+    const meta = manifest[group];
+    const im = imgs[`${group}_${frameIdx}`];
+    if (!meta || !im) return;
+    // Normalize scale by body height (h minus fixed top/bot padding 32px) so all standing poses match seamlessly!
+    const scale = standHeightPx / Math.max(1, meta.h - 32);
+    const drawW = meta.w * scale;
+    const drawH = meta.h * scale;
+    const dx = footX - meta.anchorX * scale;
+    const dy = footY - meta.anchorY * scale + (opts.bobY || 0);
+    const alpha = opts.alpha ?? 1.0;
+    const shadowScale = opts.shadowScale ?? 1.0;
+
+    ctx.save();
+    if (opts.clipRect) {
+      const [cx, cy, cw, ch] = opts.clipRect;
+      ctx.beginPath();
+      ctx.rect(cx, cy, cw, ch);
+      ctx.clip();
+    }
+
+    // Soft grounded tatami contact shadow (warm olive-brown multiplied shadow)
+    if (shadowScale > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = 0.26 * alpha * shadowScale;
+      const shW = standHeightPx * 0.18 * (opts.shadowWidthMul || 1.0);
+      const shH = standHeightPx * 0.036;
+      const grad = ctx.createRadialGradient(footX, footY - 2, shW * 0.12, footX, footY - 2, shW);
+      grad.addColorStop(0, 'rgba(42, 30, 18, 0.92)');
+      grad.addColorStop(0.6, 'rgba(55, 40, 24, 0.42)');
+      grad.addColorStop(1, 'rgba(55, 40, 24, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(footX, footY - 2, shW, shH, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle sunlight tint integration (slightly darker as she steps deeper toward shadowy hallway!)
+    ctx.globalAlpha = alpha;
+    if (opts.rotateRad) {
+      ctx.translate(footX, footY);
+      ctx.rotate(opts.rotateRad);
+      ctx.translate(-footX, -footY);
+    }
+    if (opts.scaleX && opts.scaleX !== 1) {
+      ctx.translate(footX, footY);
+      ctx.scale(opts.scaleX, 1);
+      ctx.translate(-footX, -footY);
+    }
+    ctx.drawImage(im, dx, dy, drawW, drawH);
+
+    // Hallway shade darken overlay when stepping deep into doorway
+    if (opts.shade > 0.01) {
+      ctx.globalCompositeOperation = 'source-atop';
+      // Can't use source-atop directly on main canvas without offscreen; instead skip or use light filter:
+    }
+    ctx.restore();
+  }
+
+  // Draw swaying split linen noren curtains + doorway header/right jamb
+  function drawDoorwayForeground(t, swayAmount) {
+    const [lx0, ly0, lx1, ly1] = manifest.fg.noren_left_box;
+    const [rx0, ry0, rx1, ry1] = manifest.fg.noren_right_box;
+    const lw = lx1 - lx0, lh = ly1 - ly0;
+    const rw = rx1 - rx0, rh = ry1 - ry0;
+
+    // Gentle breeze + active push sway when she passes through the doorway
+    const breeze = Math.sin(t * 1.4) * 0.012 + Math.sin(t * 2.3 + 1.2) * 0.006;
+    const pushL = -swayAmount * 0.19 + breeze;
+    const pushR = +swayAmount * 0.21 + breeze * 0.9;
+
+    // Left noren panel pivoted from top edge
+    ctx.save();
+    ctx.translate(lx0 + lw * 0.5, ly0);
+    ctx.transform(1, 0, Math.sin(pushL) * 0.72, Math.cos(pushL * 0.5), 0, 0);
+    ctx.drawImage(imgs.noren_left, -lw * 0.5, 0, lw, lh);
+    ctx.restore();
+
+    // Right noren panel pivoted from top edge
+    ctx.save();
+    ctx.translate(rx0 + rw * 0.5, ry0);
+    ctx.transform(1, 0, Math.sin(pushR) * 0.72, Math.cos(pushR * 0.5), 0, 0);
+    ctx.drawImage(imgs.noren_right, -rw * 0.5, 0, rw, rh);
+    ctx.restore();
+
+    // Doorway lintel & right fusuma jamb
+    ctx.drawImage(imgs.door_frame_fg, 0, 0, W, H);
+  }
+
+  // Draw seated Outfit A or Outfit B with live lip-sync & natural blink
+  function drawSeatedOutfitA(t, mode, alpha = 1.0) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (mode === 'read') {
+      ctx.drawImage(imgs.seated_A_read, 0, 0, W, H);
+    } else if (mode === 'sip') {
+      ctx.drawImage(imgs.seated_A_sip, 0, 0, W, H);
+    } else if (mode === 'lean') {
+      ctx.drawImage(imgs.seated_A_lean, 0, 0, W, H);
+    } else {
+      ctx.drawImage(imgs.seated_A_neutral, 0, 0, W, H);
+      const rms = getRms(t);
+      const talkAlpha = clamp01((rms - 0.08) / 0.28);
+      if (talkAlpha > 0.03) {
+        ctx.globalAlpha = alpha * talkAlpha;
+        ctx.drawImage(imgs.seated_A_talk, 0, 0, W, H);
+      }
+      const blinkA = getBlinkAlpha(t);
+      if (blinkA > 0.02) {
+        ctx.globalAlpha = alpha * blinkA;
+        ctx.drawImage(imgs.seated_A_blink, 0, 0, W, H);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSeatedOutfitB(t, alpha = 1.0) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(imgs.seated_B_neutral, 0, 0, W, H);
+    const rms = getRms(t);
+    const talkAlpha = clamp01((rms - 0.08) / 0.28);
+    if (talkAlpha > 0.03) {
+      ctx.globalAlpha = alpha * talkAlpha;
+      ctx.drawImage(imgs.seated_B_talk, 0, 0, W, H);
+    }
+    const blinkA = getBlinkAlpha(t);
+    if (blinkA > 0.02) {
+      ctx.globalAlpha = alpha * blinkA;
+      ctx.drawImage(imgs.seated_B_blink, 0, 0, W, H);
+    }
+    ctx.restore();
+  }
+
+  // Draw Makoto Shinkai atmosphere: soft blurred Tyndall sunbeams + crisp floating dust motes + time-of-day mood
+  let currentMood = 'afternoon';
+  function drawAtmosphere(t, mood) {
+    // 1. Soft blurred diagonal Tyndall sunbeams from the left window (NEVER sharp polygon edges!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.filter = 'blur(26px)';
+    const beamAlpha = mood === 'night' ? 0.05 : mood === 'sunset' ? 0.17 : 0.13;
+    const beamColor = mood === 'night'
+      ? ['rgba(145,185,255,', 'rgba(110,150,235,']
+      : mood === 'sunset'
+      ? ['rgba(255,176,96,', 'rgba(255,130,72,']
+      : ['rgba(255,244,210,', 'rgba(255,228,175,'];
+
+    const sway = Math.sin(t * 0.45) * 18;
+    const beams = [
+      [180, 0, 480, 0, 1260 + sway, 1080, 820 + sway, 1080, 1.0],
+      [520, 0, 740, 0, 1660 + sway * 0.8, 920, 1340 + sway * 0.8, 980, 0.72],
+    ];
+    for (const [x1, y1, x2, y2, x3, y3, x4, y4, mul] of beams) {
+      const g = ctx.createLinearGradient(x1, y1, x3, y3);
+      g.addColorStop(0, beamColor[0] + (beamAlpha * mul).toFixed(3) + ')');
+      g.addColorStop(0.55, beamColor[1] + (beamAlpha * 0.55 * mul).toFixed(3) + ')');
+      g.addColorStop(1, beamColor[1] + '0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 2. Crisp floating sunlit dust motes (outside blur!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (const m of motes) {
+      const mx = ((m.x0 + t * m.vx) % 1560) + 80;
+      const my = ((m.y0 + t * m.vy + 900) % 860) + 80;
+      const pulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * m.twinkle + m.phase), 2);
+      const a = pulse * (mood === 'night' ? 0.25 : 0.46);
+      const col = mood === 'night' ? `rgba(180,215,255,${a.toFixed(3)})` : `rgba(255,244,205,${a.toFixed(3)})`;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Time-of-day cinematic color grading
+    if (mood === 'sunset') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      const g = ctx.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, 'rgba(255, 198, 150, 0.42)');
+      g.addColorStop(1, 'rgba(218, 138, 128, 0.44)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'screen';
+      const g2 = ctx.createRadialGradient(420, 320, 60, 420, 320, 1100);
+      g2.addColorStop(0, 'rgba(255, 155, 72, 0.24)');
+      g2.addColorStop(1, 'rgba(255, 120, 60, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    } else if (mood === 'night') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = 'rgba(46, 62, 108, 0.68)';
+      ctx.fillRect(0, 0, W, H);
+      // Warm interior tatami lamp glow centered over the table
+      ctx.globalCompositeOperation = 'screen';
+      const lamp = ctx.createRadialGradient(840, 640, 40, 840, 640, 760);
+      lamp.addColorStop(0, 'rgba(255, 204, 132, 0.34)');
+      lamp.addColorStop(0.55, 'rgba(255, 175, 95, 0.12)');
+      lamp.addColorStop(1, 'rgba(255, 160, 80, 0)');
+      ctx.fillStyle = lamp;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    } else {
+      // Subtle Shinkai golden-hour edge warmth & delicate vignette
+      ctx.save();
+      const vig = ctx.createRadialGradient(W * 0.48, H * 0.46, W * 0.34, W * 0.5, H * 0.5, W * 0.68);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(24,14,8,0.18)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  // Draw crisp cinematic anime subtitles
+  function drawSubtitle(t) {
+    if (!timeline) return;
+    const sub = timeline.subtitles.find((s) => t >= s.start - 0.05 && t <= s.end + 0.18);
+    if (!sub) return;
+    const fadeIn = smoothstep(sub.start - 0.05, sub.start + 0.18, t);
+    const fadeOut = 1.0 - smoothstep(sub.end - 0.02, sub.end + 0.18, t);
+    const a = fadeIn * fadeOut;
+    if (a <= 0.01) return;
+
+    ctx.save();
+    ctx.globalAlpha = a;
+    const yBase = RENDER_MODE ? 1005 : 962;
+    ctx.font = '600 34px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Subtle translucent cinematic pill (elegantly split long opening greet line into 2 cinema subtitles!)
+    let text = sub.text;
+    if (sub.id === 'v2_01_greet') {
+      const splitT = sub.start + (sub.end - sub.start) * 0.46;
+      text = t < splitT
+        ? '你回来啦！冰麦茶刚倒好，先坐下来喝一口吧。'
+        : '今天太阳这么好，我正好想换条夏天的裙子穿给你看！';
+    }
+    const tw = ctx.measureText(text).width;
+    const pillW = Math.min(W - 140, tw + 74);
+    const pillH = 64;
+    const px = (W - pillW) * 0.5;
+    const py = yBase - pillH * 0.5;
+
+    ctx.fillStyle = 'rgba(20, 16, 13, 0.56)';
+    ctx.beginPath();
+    ctx.roundRect(px, py, pillW, pillH, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 240, 214, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Speaker badge
+    if (sub.speaker) {
+      ctx.font = '600 20px "PingFang SC", "Hiragino Sans GB", sans-serif';
+      const sw = ctx.measureText(sub.speaker).width + 26;
+      ctx.fillStyle = 'rgba(235, 158, 86, 0.90)';
+      ctx.beginPath();
+      ctx.roundRect(px + 18, py - 24, sw, 30, 10);
+      ctx.fill();
+      ctx.fillStyle = '#241406';
+      ctx.fillText(sub.speaker, px + 18 + sw * 0.5, py - 9);
+    }
+
+    ctx.font = '600 33px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillText(text, W * 0.5 + 1.5, yBase + 2);
+    ctx.fillStyle = '#fffaf2';
+    ctx.fillText(text, W * 0.5, yBase);
+    ctx.restore();
+  }
+
+  // Interactive manual override state (only when user clicks interactive buttons!)
+  let interactiveMode = null; // null = full movie timeline; or { pose, startedAt }
+  let isPlaying = !RENDER_MODE;
+  let playTime = 0;
+  let lastWall = performance.now();
+
+  // Compute damped noren curtain sway impulse from passage times
+  function norenImpulse(t, tCenter) {
+    const dt = t - tCenter;
+    if (dt < -0.15 || dt > 2.4) return 0;
+    if (dt < 0.25) return smoothstep(-0.15, 0.25, dt);
+    return Math.exp(-(dt - 0.25) * 1.9) * Math.cos((dt - 0.25) * 5.2);
+  }
+
+  // Core deterministic renderer at exact timestamp `t` (seconds)
+  function renderAt(t) {
+    if (!manifest || !timeline) return;
+    const b = timeline.beats;
+
+    // Gentle continuous camera micro-breathing (never breaks room spatial continuity!)
+    let camScale = 1.006 + Math.sin(t * 0.55) * 0.0025;
+    let camX = Math.sin(t * 0.35) * 3.0;
+    let camY = Math.cos(t * 0.42) * 2.0;
+
+    // Very subtle warm focus push during lean-in & final Outfit B seated invitation (max 1.032x, ZERO sticker feel!)
+    if (interactiveMode === null) {
+      if (t >= b.leanIn[0] && t <= b.leanIn[1]) {
+        const u = smoothstep(b.leanIn[0], b.leanIn[0] + 0.7, t) * (1 - smoothstep(b.leanIn[1] - 0.45, b.leanIn[1], t));
+        camScale += u * 0.024;
+        camX += u * 18;
+        camY += u * 10;
+      } else if (t >= b.endingSeated[0]) {
+        const u = smoothstep(b.endingSeated[0] + 0.2, b.endingSeated[0] + 3.2, t);
+        camScale += u * 0.032;
+        camX += u * 26;
+        camY += u * 14;
+      }
+    }
+
+    ctx.save();
+    ctx.clearRect(0, 0, W, H);
+    ctx.translate(W * 0.5 + camX, H * 0.5 + camY);
+    ctx.scale(camScale, camScale);
+    ctx.translate(-W * 0.5, -H * 0.5);
+
+    // Layer 0: Empty sunlit tatami room plate
+    ctx.drawImage(imgs.room_empty, 0, 0, W, H);
+
+    let norenSway = 0;
+
+    // Interactive seated poses override (live companion playground!)
+    if (interactiveMode && interactiveMode.pose !== 'change') {
+      const p = interactiveMode.pose;
+      if (p === 'chat') drawSeatedOutfitA(t, 'chat', 1.0);
+      else if (p === 'lean') drawSeatedOutfitA(t, 'lean', 1.0);
+      else if (p === 'sip') drawSeatedOutfitA(t, 'sip', 1.0);
+      else if (p === 'read') drawSeatedOutfitA(t, 'read', 1.0);
+      drawDoorwayForeground(t, 0);
+      drawAtmosphere(t, currentMood);
+      ctx.restore();
+      return;
+    }
+
+    // Full cinematic movie choreography!
+    const tEnterMid = lerp(b.enterDoor[0], b.enterDoor[1], 0.42);
+    const tExitMid = lerp(b.walkIn[0], b.walkIn[1], 0.14);
+    norenSway = norenImpulse(t, tEnterMid) + norenImpulse(t, tExitMid) * 1.05;
+
+    // === BEAT 1: Seated life (Read -> Greet/Talk -> Sip Iced Tea -> Lean In) ===
+    if (t < b.standUp[0] + 0.16) {
+      const fadeToStand = 1.0 - smoothstep(b.standUp[0], b.standUp[0] + 0.16, t);
+      if (t < b.introRead[1] + 0.25) {
+        drawSeatedOutfitA(t, 'read', fadeToStand);
+        if (t > b.introRead[1] - 0.20) {
+          const blend = smoothstep(b.introRead[1] - 0.20, b.introRead[1] + 0.25, t);
+          drawSeatedOutfitA(t, 'chat', blend * fadeToStand);
+        }
+      } else if (t < b.sipTea[0] - 0.15) {
+        drawSeatedOutfitA(t, 'chat', fadeToStand);
+      } else if (t < b.sipTea[1] + 0.22) {
+        drawSeatedOutfitA(t, 'chat', fadeToStand);
+        const sipIn = smoothstep(b.sipTea[0] - 0.15, b.sipTea[0] + 0.22, t);
+        const sipOut = 1.0 - smoothstep(b.sipTea[1] - 0.20, b.sipTea[1] + 0.22, t);
+        drawSeatedOutfitA(t, 'sip', sipIn * sipOut * fadeToStand);
+      } else {
+        drawSeatedOutfitA(t, 'chat', fadeToStand);
+        const leanIn = smoothstep(b.leanIn[0] - 0.10, b.leanIn[0] + 0.30, t);
+        // Talk liveliness overlay during lean-in
+        drawSeatedOutfitA(t, 'lean', leanIn * fadeToStand);
+      }
+      drawDoorwayForeground(t, norenSway);
+    }
+
+    // === BEAT 2A: 3-Frame Stand-Up Transition beside Table (Occluded by table_fg!) ===
+    if (t >= b.standUp[0] && t < b.walkAway[0] + 0.12) {
+      const u = clamp01((t - b.standUp[0]) / (b.standUp[1] - b.standUp[0]));
+      const fadeIn = smoothstep(b.standUp[0], b.standUp[0] + 0.16, t);
+      const fadeOut = 1.0 - smoothstep(b.walkAway[0] - 0.04, b.walkAway[0] + 0.12, t);
+      const a = fadeIn * fadeOut;
+
+      // Smoothly move from cushion right-edge (1175, 1022) to standing spot beside table (1250, 968)
+      const fx = lerp(1178, 1252, easeInOut(u));
+      const fy = lerp(1022, 968, easeInOut(u));
+      const standH = lerp(890, 845, easeInOut(u));
+
+      // Crossfade cleanly across 3 hand-drawn stand-up keyframes (0 -> 1 -> 2)
+      if (u < 0.42) {
+        const k = smoothstep(0.18, 0.42, u);
+        drawSprite('standup_A', 0, fx, fy, standH, { alpha: a * (1 - k * 0.85), shadowScale: 0.7 });
+        if (k > 0.01) drawSprite('standup_A', 1, fx, fy, standH, { alpha: a * k, shadowScale: 0.85 });
+      } else {
+        const k = smoothstep(0.56, 0.84, u);
+        drawSprite('standup_A', 1, fx, fy, standH, { alpha: a * (1 - k), shadowScale: 0.9 });
+        if (k > 0.01) drawSprite('standup_A', 2, fx, fy, standH, { alpha: a * k, shadowScale: 1.0 });
+      }
+      drawDoorwayForeground(t, norenSway);
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 2B: Diagonal 3/4 Walk Away across Sunlit Tatami to Rear Noren Doorway ===
+    if (t >= b.walkAway[0] - 0.04 && t < b.doorPeek[0] + 0.14) {
+      const u = clamp01((t - b.walkAway[0]) / (b.walkAway[1] - b.walkAway[0]));
+      const fadeIn = smoothstep(b.walkAway[0] - 0.04, b.walkAway[0] + 0.12, t);
+      const fadeOut = 1.0 - smoothstep(b.doorPeek[0] - 0.02, b.doorPeek[0] + 0.14, t);
+      const easeU = easeInOut(u);
+
+      // Perspective diagonal path from beside table (1252, 968) -> doorway threshold front (1642, 654)
+      const fx = lerp(1252, 1642, easeU);
+      const fy = lerp(968, 654, easeU);
+      // Perspective height shrink (845px near table -> 455px at rear doorway!)
+      const standH = lerp(845, 455, easeU);
+
+      // 3-frame rear-right stride cycle at natural 6.2fps
+      const stridePhase = (t - b.walkAway[0]) * 6.2;
+      const fIdx = Math.floor(stridePhase) % 3;
+      const bobY = -Math.abs(Math.sin(stridePhase * Math.PI)) * (standH * 0.014);
+
+      // She is walking IN FRONT of the doorway across the room, so doorway noren is drawn BEHIND her!
+      drawDoorwayForeground(t, norenSway);
+      drawSprite('walk_A', fIdx, fx, fy, standH, { alpha: fadeIn * fadeOut, bobY });
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 2C: Playful Doorway Peek ("乖乖坐在这里等我一下下哦，不许偷看！") ===
+    if (t >= b.doorPeek[0] - 0.02 && t < b.enterDoor[0] + 0.14) {
+      const fadeIn = smoothstep(b.doorPeek[0] - 0.02, b.doorPeek[0] + 0.14, t);
+      const fadeOut = 1.0 - smoothstep(b.enterDoor[0] - 0.02, b.enterDoor[0] + 0.14, t);
+      const rms = getRms(t);
+      const talkBob = -rms * 5.0 + Math.sin(t * 2.6) * 2.0;
+      const swayRot = Math.sin(t * 2.1) * 0.012 + rms * 0.010;
+
+      // Standing just in front of the noren curtain on the sunlit tatami so she's crystal clear!
+      drawDoorwayForeground(t, norenSway);
+      drawSprite('peek_A', 0, 1645, 654, 458, {
+        alpha: fadeIn * fadeOut,
+        bobY: talkBob,
+        rotateRad: swayRot,
+      });
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 2D: Turn & Step Behind Split Noren Curtain into Hallway ===
+    if (t >= b.enterDoor[0] - 0.02 && t < b.enterDoor[1] + 0.05) {
+      const u = clamp01((t - b.enterDoor[0]) / (b.enterDoor[1] - b.enterDoor[0]));
+      const fadeIn = smoothstep(b.enterDoor[0] - 0.02, b.enterDoor[0] + 0.14, t);
+      // Disappear cleanly as she turns into the hallway behind the right jamb & noren
+      const fadeHall = 1.0 - smoothstep(0.68, 0.98, u);
+
+      const fx = lerp(1648, 1775, easeInOut(u));
+      const fy = lerp(652, 614, easeInOut(u));
+      const standH = lerp(455, 398, easeInOut(u));
+      const stridePhase = (t - b.enterDoor[0]) * 6.4;
+      const fIdx = Math.floor(stridePhase) % 3;
+      const bobY = -Math.abs(Math.sin(stridePhase * Math.PI)) * 5.0;
+
+      // Clip to doorway opening x <= 1796 so she NEVER bleeds over the right fusuma wall!
+      drawSprite('walk_A', fIdx, fx, fy, standH, {
+        alpha: fadeIn * fadeHall,
+        bobY,
+        clipRect: [1545, 165, 252, 520],
+        shadowScale: 1.0 - u * 0.65,
+      });
+      // Noren curtains + doorway frame drawn ON TOP so she walks physically BEHIND them!
+      drawDoorwayForeground(t, norenSway);
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 3: Sunlit Empty Room & Off-Screen Outfit-Changing Voice ===
+    if (t >= b.offscreen[0] && t < b.walkIn[0]) {
+      drawDoorwayForeground(t, norenSway);
+    }
+
+    // === BEAT 4A: Outfit B Walks Out Behind Noren -> Sunlit Right-Midground Tatami Stage! ===
+    if (t >= b.walkIn[0] && t < b.reveal[0] + 0.16) {
+      const u = clamp01((t - b.walkIn[0]) / (b.walkIn[1] - b.walkIn[0]));
+      const fadeIn = smoothstep(0.0, 0.22, u);
+      const fadeOut = 1.0 - smoothstep(b.reveal[0] - 0.02, b.reveal[0] + 0.16, t);
+      const easeU = easeInOut(u);
+
+      // Diagonal forward-left walk from behind doorway (1725, 616) -> prime open right-midground tatami (1450, 855)
+      const fx = lerp(1725, 1450, easeU);
+      const fy = lerp(616, 855, easeU);
+      // Scales smoothly from doorway height (405px) -> rich, clear full-body midground height (725px)!
+      const standH = lerp(405, 725, easeU);
+
+      const stridePhase = (t - b.walkIn[0]) * 6.4;
+      const fIdx = Math.floor(stridePhase) % 4;
+      const bobY = -Math.abs(Math.sin(stridePhase * Math.PI)) * (standH * 0.014);
+
+      if (u < 0.28) {
+        // Still emerging from behind noren curtain!
+        drawSprite('walk_B', fIdx, fx, fy, standH, {
+          alpha: fadeIn * fadeOut,
+          bobY,
+          clipRect: [1545, 165, 252, 560],
+        });
+        drawDoorwayForeground(t, norenSway);
+      } else {
+        // Fully stepped out onto sunlit tatami in front of doorway!
+        drawDoorwayForeground(t, norenSway);
+        drawSprite('walk_B', fIdx, fx, fy, standH, { alpha: fadeIn * fadeOut, bobY });
+      }
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 4B: Full-Body Outfit B Reveal & Twirl on Open Sunlit Tatami (1450, 855) ===
+    if (t >= b.reveal[0] - 0.02 && t < b.walkToSeat[0] + 0.14) {
+      const u = clamp01((t - b.reveal[0]) / (b.reveal[1] - b.reveal[0]));
+      const fadeIn = smoothstep(b.reveal[0] - 0.02, b.reveal[0] + 0.16, t);
+      const fadeOut = 1.0 - smoothstep(b.walkToSeat[0] - 0.02, b.walkToSeat[0] + 0.14, t);
+      const a = fadeIn * fadeOut;
+      const rms = getRms(t);
+
+      drawDoorwayForeground(t, norenSway);
+
+      // First half (u < 0.56): joyful twirl pose showing off flowing sky-blue skirt!
+      // Second half: settles smoothly into graceful standing smile waiting for praise!
+      const twirlToStand = smoothstep(0.50, 0.64, u);
+      const twirlHop = -Math.sin(clamp01(u / 0.25) * Math.PI) * 14.0 * (1 - twirlToStand);
+      const twirlSway = Math.sin((t - b.reveal[0]) * 3.8) * 0.022 * (1 - twirlToStand);
+      const breathe = Math.sin(t * 2.5) * 2.2 - rms * 4.5;
+
+      if (twirlToStand < 0.99) {
+        drawSprite('reveal_B', 0, 1450, 855, 730, {
+          alpha: a * (1 - twirlToStand),
+          bobY: twirlHop + breathe,
+          rotateRad: twirlSway,
+          shadowWidthMul: 1.15,
+        });
+      }
+      if (twirlToStand > 0.01) {
+        drawSprite('reveal_B', 1, 1450, 855, 730, {
+          alpha: a * twirlToStand,
+          bobY: breathe,
+          rotateRad: Math.sin(t * 2.0) * 0.008,
+        });
+      }
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 5A: Walk Back from Midground Tatami to Zabuton Cushion Beside Table ===
+    if (t >= b.walkToSeat[0] - 0.02 && t < b.sitDown[0] + 0.14) {
+      const u = clamp01((t - b.walkToSeat[0]) / (b.walkToSeat[1] - b.walkToSeat[0]));
+      const fadeIn = smoothstep(b.walkToSeat[0] - 0.02, b.walkToSeat[0] + 0.14, t);
+      const fadeOut = 1.0 - smoothstep(b.sitDown[0] - 0.02, b.sitDown[0] + 0.14, t);
+      const easeU = easeInOut(u);
+
+      const fx = lerp(1450, 1252, easeU);
+      const fy = lerp(855, 968, easeU);
+      const standH = lerp(730, 845, easeU);
+      const stridePhase = (t - b.walkToSeat[0]) * 6.4;
+      const fIdx = Math.floor(stridePhase) % 4;
+      const bobY = -Math.abs(Math.sin(stridePhase * Math.PI)) * 10.0;
+
+      drawDoorwayForeground(t, norenSway);
+      drawSprite('walk_B', fIdx, fx, fy, standH, { alpha: fadeIn * fadeOut, bobY });
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 5B: 3-Frame Graceful Sit-Down Bridge onto Blue Checkered Zabuton ===
+    if (t >= b.sitDown[0] - 0.02 && t < b.endingSeated[0] + 0.18) {
+      const u = clamp01((t - b.sitDown[0]) / (b.sitDown[1] - b.sitDown[0]));
+      const fadeIn = smoothstep(b.sitDown[0] - 0.02, b.sitDown[0] + 0.14, t);
+      const fadeOut = 1.0 - smoothstep(b.endingSeated[0] - 0.02, b.endingSeated[0] + 0.18, t);
+      const a = fadeIn * fadeOut;
+
+      const fx = lerp(1252, 1172, easeInOut(u));
+      const fy = lerp(968, 1024, easeInOut(u));
+      const standH = lerp(845, 895, easeInOut(u));
+
+      drawDoorwayForeground(t, norenSway);
+      if (u < 0.45) {
+        const k = smoothstep(0.18, 0.45, u);
+        drawSprite('sitdown_B', 0, fx, fy, standH, { alpha: a * (1 - k * 0.85), shadowScale: 1.0 });
+        if (k > 0.01) drawSprite('sitdown_B', 1, fx, fy, standH, { alpha: a * k, shadowScale: 0.9 });
+      } else {
+        const k = smoothstep(0.56, 0.84, u);
+        drawSprite('sitdown_B', 1, fx, fy, standH, { alpha: a * (1 - k), shadowScale: 0.85 });
+        if (k > 0.01) drawSprite('sitdown_B', 2, fx, fy, standH, { alpha: a * k, shadowScale: 0.7 });
+      }
+      ctx.drawImage(imgs.table_fg, 0, 0, W, H);
+    }
+
+    // === BEAT 5C: Seated Outfit B Warm Closing Invitation Across the Table (ZERO Sticker Close-Up!) ===
+    if (t >= b.endingSeated[0] - 0.04) {
+      const fadeIn = smoothstep(b.endingSeated[0] - 0.04, b.endingSeated[0] + 0.22, t);
+      drawSeatedOutfitB(t, fadeIn);
+      drawDoorwayForeground(t, norenSway);
+    }
+
+    // Layer 4: Sunbeams, golden motes, time-of-day grading & subtitles
+    drawAtmosphere(t, currentMood);
+
+    // Subtle ending fade-out over the last 0.9s
+    if (t > timeline.totalSec - 0.95) {
+      const fo = smoothstep(timeline.totalSec - 0.95, timeline.totalSec, t);
+      ctx.fillStyle = `rgba(20, 15, 11, ${(fo * 0.88).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+
+    // Draw crisp screen-space subtitles outside camera transform
+    drawSubtitle(t);
+  }
+
+  // Interactive HUD bindings
+  function syncHudButtons() {
+    document.querySelectorAll('[data-pose]').forEach((el) => {
+      el.classList.toggle('active', interactiveMode && interactiveMode.pose === el.dataset.pose);
+    });
+    btnPlay.classList.toggle('active', interactiveMode === null && isPlaying);
+    btnPlay.textContent = (interactiveMode === null && isPlaying) ? '⏸ 暂停短片' : '▶ 完整短片';
+  }
+
+  btnPlay.addEventListener('click', () => {
+    if (interactiveMode !== null) {
+      interactiveMode = null;
+      playTime = 0;
+      isPlaying = true;
+      bgm.currentTime = 0;
+      bgm.play().catch(() => {});
+    } else {
+      isPlaying = !isPlaying;
+      if (isPlaying) {
+        if (playTime >= timeline.totalSec - 0.2) playTime = 0;
+        bgm.currentTime = playTime;
+        bgm.play().catch(() => {});
+      } else {
+        bgm.pause();
+      }
+    }
+    syncHudButtons();
+  });
+
+  document.querySelectorAll('[data-pose]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const pose = el.dataset.pose;
+      if (pose === 'change') {
+        interactiveMode = null;
+        playTime = timeline.beats.standUp[0];
+        isPlaying = true;
+        bgm.currentTime = playTime;
+        bgm.play().catch(() => {});
+      } else {
+        interactiveMode = { pose };
+        isPlaying = true;
+        bgm.pause();
+      }
+      syncHudButtons();
+    });
+  });
+
+  document.querySelectorAll('[data-mood]').forEach((el) => {
+    el.addEventListener('click', () => {
+      currentMood = el.dataset.mood;
+      document.querySelectorAll('[data-mood]').forEach((b) => b.classList.toggle('active', b === el));
+    });
+  });
+
+  function rafLoop(now) {
+    const dt = Math.min(0.05, (now - lastWall) / 1000);
+    lastWall = now;
+    if (!RENDER_MODE && timeline) {
+      if (interactiveMode === null && isPlaying) {
+        if (!bgm.paused && !Number.isNaN(bgm.currentTime)) {
+          playTime = bgm.currentTime;
+        } else {
+          playTime += dt;
+        }
+        if (playTime >= timeline.totalSec) {
+          playTime = timeline.totalSec;
+          isPlaying = false;
+          bgm.pause();
+          syncHudButtons();
+        }
+      } else if (interactiveMode !== null) {
+        playTime += dt;
+      }
+      renderAt(playTime);
+      timePill.textContent = `${playTime.toFixed(1)}s / ${timeline.totalSec.toFixed(1)}s`;
+      requestAnimationFrame(rafLoop);
+    }
+  }
+
+  // Expose deterministic hooks for headless MP4 renderer
+  window.renderAt = renderAt;
+  window.setMood = (m) => { currentMood = m; };
+  window.__FILM_READY__ = false;
+
+  loadAll().then(() => {
+    window.__TIMELINE__ = timeline;
+    renderAt(0);
+    window.__FILM_READY__ = true;
+    if (!RENDER_MODE) {
+      lastWall = performance.now();
+      requestAnimationFrame(rafLoop);
+    }
+  }).catch((err) => {
+    console.error(err);
+    window.__FILM_ERROR__ = String(err);
+  });
+})();
+</script>
+</body>
+</html>

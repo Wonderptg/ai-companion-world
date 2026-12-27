@@ -1,0 +1,84 @@
+{
+  "resolution": [
+    1920,
+    1080
+  ],
+  "fg": {
+    "noren_left_box": [
+      1565,
+      174,
+      1678,
+      495
+    ],
+    "noren_right_box": [
+      1679,
+      169,
+      1794,
+      496
+    ]
+  },
+  "standup_A": {
+    "files": [
+      "standup_A_0.png",
+      "standup_A_1.png",
+      "standup_A_2.png"
+    ],
+    "w": 319,
+    "h": 713,
+    "anchorX": 163,
+    "anchorY": 701
+  },
+  "walk_A": {
+    "files": [
+      "walk_A_0.png",
+      "walk_A_1.png",
+      "walk_A_2.png"
+    ],
+    "w": 268,
+    "h": 603,
+    "anchorX": 124,
+    "anchorY": 591
+  },
+  "peek_A": {
+    "files": [
+      "peek_A_0.png"
+    ],
+    "w": 387,
+    "h": 1039,
+    "anchorX": 184,
+    "anchorY": 1027
+  },
+  "walk_B": {
+    "files": [
+      "walk_B_0.png",
+      "walk_B_1.png",
+      "walk_B_2.png",
+      "walk_B_3.png"
+    ],
+    "w": 324,
+    "h": 669,
+    "anchorX": 167,
+    "anchorY": 657
+  },
+  "reveal_B": {
+    "files": [
+      "reveal_B_0.png",
+      "reveal_B_1.png"
+    ],
+    "w": 409,
+    "h": 707,
+    "anchorX": 200,
+    "anchorY": 695
+  },
+  "sitdown_B": {
+    "files": [
+      "sitdown_B_0.png",
+      "sitdown_B_1.png",
+      "sitdown_B_2.png"
+    ],
+    "w": 341,
+    "h": 721,
+    "anchorX": 185,
+    "anchorY": 709
+  }
+}

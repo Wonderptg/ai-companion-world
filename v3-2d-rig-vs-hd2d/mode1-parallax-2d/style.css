@@ -1,0 +1,285 @@
+:root {
+  --glass-bg: rgba(15, 22, 36, 0.44);
+  --glass-bg-hover: rgba(25, 36, 58, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.22);
+  --glass-highlight: rgba(255, 255, 255, 0.12);
+  --text-main: rgba(255, 255, 255, 0.96);
+  --text-dim: rgba(235, 244, 255, 0.72);
+  --accent: #7be3ff;
+  --accent-glow: rgba(123, 227, 255, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d1322;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--text-main);
+}
+
+#stage-wrap {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: default;
+}
+
+/* 左上角状态信息条 */
+.hud-top-left {
+  position: fixed;
+  top: 18px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px 0 var(--glass-highlight);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.world-badge-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.fps-pill {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #a8ffd5;
+  padding: 7px 12px;
+}
+
+.hint-pill {
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 7px 12px;
+  opacity: 0.88;
+}
+
+/* 右上角轻量角色标签 */
+.hud-top-right {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.companion-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16), inset 0 1px 0 var(--glass-highlight);
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+
+.companion-tag .mode-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* 小夏暖心气泡台词 */
+.speech-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: 280px;
+  padding: 11px 16px;
+  border-radius: 18px 18px 18px 6px;
+  background: rgba(255, 255, 255, 0.90);
+  color: #1f2b3d;
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 12px 30px rgba(15, 32, 65, 0.18), 0 2px 6px rgba(15, 32, 65, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.94);
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.speech-bubble.visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.speech-bubble::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.95);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.95);
+  transform: rotate(45deg);
+  border-bottom-right-radius: 3px;
+}
+
+.speech-bubble.cyber-theme {
+  background: rgba(18, 14, 38, 0.84);
+  color: #f4f7ff;
+  border-color: rgba(0, 242, 255, 0.65);
+  box-shadow: 0 12px 32px rgba(255, 42, 157, 0.26), 0 0 16px rgba(0, 242, 255, 0.22);
+}
+
+.speech-bubble.cyber-theme::after {
+  background: rgba(18, 14, 38, 0.88);
+  border-right-color: rgba(0, 242, 255, 0.65);
+  border-bottom-color: rgba(0, 242, 255, 0.65);
+}
+
+.speech-name {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #2f7ac7;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.speech-bubble.cyber-theme .speech-name {
+  color: #46f6ff;
+}
+
+/* 底部悬浮玻璃拟态控制条 */
+.hud-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--glass-highlight);
+  z-index: 30;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hud-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.dock-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(240, 247, 255, 0.86);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.dock-btn.active {
+  background: rgba(255, 255, 255, 0.92);
+  color: #152238;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.dock-btn.active[data-world="spiderverse"],
+body.world-spiderverse .dock-btn.active {
+  background: linear-gradient(135deg, #00f2ff 0%, #ff3ca6 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 16px rgba(255, 60, 166, 0.38);
+}
+
+@media (max-width: 1080px) {
+  .hint-pill {
+    display: none;
+  }
+  .dock-btn {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+}
+
+body.qa-instant *,
+body.qa-instant *::before,
+body.qa-instant *::after {
+  transition: none !important;
+}
